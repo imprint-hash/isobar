@@ -13,6 +13,17 @@ const json = (data: unknown, status = 200) => new Response(JSON.stringify(data),
 const fail = (msg: string, status = 400) => json({ error: msg }, status);
 const RANK: Record<Weather, number> = { sunny: 0, cloudy: 1, fog: 2, rain: 3, storm: 4 };
 
+// A site-wide daily cap on AI calls, so a busy day can never use up the plan's credits.
+const AI_PER_DAY = 20;
+const RESTING = "The weather desk has done its readings for today. Your update was not saved. Please try again tomorrow.";
+async function aiBudgetLeft() {
+  const [{ n }] = await db.sql`SELECT
+    (SELECT count(*) FROM updates WHERE created_at > date_trunc('day', now()))::int +
+    (SELECT count(*) FROM forecasts WHERE created_at > date_trunc('day', now()))::int +
+    (SELECT count(*) FROM climate_reports WHERE created_at > date_trunc('day', now()))::int AS n`;
+  return AI_PER_DAY - n;
+}
+
 async function hash(s: string) {
   const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode("isobar:" + s));
   return [...new Uint8Array(b)].slice(0, 12).map((x) => x.toString(16).padStart(2, "0")).join("");
@@ -35,12 +46,15 @@ async function team(slug: string) {
 
 // Each project's weather today: today's row if there is one, otherwise the last known day (weather carries over).
 async function mapFor(teamId: number, day: string) {
-  const projects = (await db.sql`SELECT id, name FROM projects WHERE team_id = ${teamId} ORDER BY position, id`) as { id: number; name: string }[];
-  const days = (await db.sql`
+  const [projects, days] = (await Promise.all([
+    db.sql`SELECT id, name FROM projects WHERE team_id = ${teamId} ORDER BY position, id`,
+    db.sql`
     SELECT project_id, day::text AS day, weather, pressure, note, shipped, learned FROM project_days
-    WHERE team_id = ${teamId} AND day <= ${day}::date AND day > ${day}::date - 21 ORDER BY day`) as { project_id: number; day: string; weather: Weather; pressure: number; note: string | null; shipped: string | null; learned: string | null }[];
+    WHERE team_id = ${teamId} AND day <= ${day}::date AND day > ${day}::date - 21 ORDER BY day`,
+  ])) as [{ id: number; name: string }[], unknown[]];
+  const typedDays = days as { project_id: number; day: string; weather: Weather; pressure: number; note: string | null; shipped: string | null; learned: string | null }[];
   return projects.map((p) => {
-    const mine = days.filter((d) => d.project_id === p.id);
+    const mine = typedDays.filter((d) => d.project_id === p.id);
     const last = mine[mine.length - 1];
     return { id: p.id, name: p.name, weather: (last?.weather ?? "cloudy") as Weather, pressure: last?.pressure ?? 35, note: last?.note ?? null,
       since: last?.day ?? null, today: last?.day === day, trail: mine.slice(-7).map((d) => ({ day: d.day, weather: d.weather })) };
@@ -51,11 +65,14 @@ async function getTeam(slug: string, url: URL) {
   const t = await team(slug);
   if (!t) return fail("No team here. Check the link.", 404);
   const day = dayOf(url.searchParams.get("day"));
-  const projects = await mapFor(t.id, day);
-  const updates = await db.sql`
+  // Independent reads run together, so the page waits for one round trip, not four.
+  const [projects, updates, [forecast]] = await Promise.all([
+    mapFor(t.id, day),
+    db.sql`
     SELECT u.id, u.author, u.body, u.weather, u.pressure, u.summary, u.shipped, u.learned, u.created_at, p.name AS project
-    FROM updates u LEFT JOIN projects p ON p.id = u.project_id WHERE u.team_id = ${t.id} ORDER BY u.created_at DESC LIMIT 30`;
-  const [forecast] = await db.sql`SELECT day::text AS day, headline, body, created_at FROM forecasts WHERE team_id = ${t.id} ORDER BY day DESC LIMIT 1`;
+    FROM updates u LEFT JOIN projects p ON p.id = u.project_id WHERE u.team_id = ${t.id} ORDER BY u.created_at DESC LIMIT 30`,
+    db.sql`SELECT day::text AS day, headline, body, created_at FROM forecasts WHERE team_id = ${t.id} ORDER BY day DESC LIMIT 1`,
+  ]);
   return json({ team: t, day, projects, updates, forecast: forecast ?? null });
 }
 
@@ -86,6 +103,7 @@ async function addUpdate(slug: string, req: Request, ip: string) {
   const [{ n }] = await db.sql`SELECT count(*)::int AS n FROM updates WHERE ip_hash = ${ipHash} AND created_at > now() - interval '1 hour'`;
   if (n >= 30) return fail("That's a lot of weather for one hour. Try again a little later.", 429);
 
+  if ((await aiBudgetLeft()) <= 0) return fail(RESTING, 429);
   const projects = (await db.sql`SELECT id, name FROM projects WHERE team_id = ${t.id} ORDER BY position, id`) as { id: number; name: string }[];
   const r = await readUpdate({ projects: projects.map((p) => p.name), author, text });
   const project = projects.find((p) => p.name.toLowerCase() === (r.project ?? "").toLowerCase()) ?? null;
@@ -108,8 +126,10 @@ async function forecast(slug: string, req: Request) {
   if (!t) return fail("No team here.", 404);
   const body = (await req.json().catch(() => ({}))) as { day?: string };
   const day = dayOf(body.day);
-  const [recent] = await db.sql`SELECT created_at FROM forecasts WHERE team_id = ${t.id} AND day = ${day}::date AND created_at > now() - interval '45 seconds'`;
-  if (recent) return fail("The forecast was just written. Give it a minute.", 429);
+  // At most one forecast per team every 15 minutes, and only within the daily AI budget.
+  const [recent] = await db.sql`SELECT created_at FROM forecasts WHERE team_id = ${t.id} AND day = ${day}::date AND created_at > now() - interval '15 minutes'`;
+  if (recent) return fail("The forecast was written in the last 15 minutes. It will refresh after the next update.", 429);
+  if ((await aiBudgetLeft()) <= 0) return fail("The weather desk has written all its forecasts for today. Back tomorrow morning.", 429);
   const map = await mapFor(t.id, day);
   const ups = (await db.sql`
     SELECT u.author, u.body, u.summary, p.name AS project FROM updates u LEFT JOIN projects p ON p.id = u.project_id
@@ -161,7 +181,8 @@ async function year(slug: string, url: URL) {
   if (through) {
     const [c] = await db.sql`SELECT report, data_through::text AS through FROM climate_reports WHERE team_id = ${t.id} AND year = ${y}`;
     if (c && c.through === through) report = c.report;
-    else if (url.searchParams.get("report") !== "0") {
+    else if (c && (await aiBudgetLeft()) <= 0) report = c.report; // keep the older report rather than spend past the cap
+    else if (url.searchParams.get("report") !== "0" && (await aiBudgetLeft()) > 0) {
       report = await writeClimate({ team: t.name, year: y, months: months.map((c, i) => ({ month: i + 1, ...c })), shipped, lessons, stats });
       await db.sql`INSERT INTO climate_reports (team_id, year, report, data_through) VALUES (${t.id}, ${y}, ${JSON.stringify(report)}::jsonb, ${through}::date)
         ON CONFLICT (team_id, year) DO UPDATE SET report = EXCLUDED.report, data_through = EXCLUDED.data_through, created_at = now()`;

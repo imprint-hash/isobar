@@ -4,7 +4,7 @@
 declare const process: { env: Record<string, string | undefined> };
 
 export const FAST = "claude-haiku-4-5";   // reading one update: quick and cheap
-export const WRITER = "claude-sonnet-5-5"; // the morning forecast and the year's climate report
+export const WRITER = "claude-haiku-4-5";  // the morning forecast and the year's climate report (Haiku keeps the free plan's credits safe)
 
 type Schema = Record<string, unknown>;
 
