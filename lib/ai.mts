@@ -116,7 +116,7 @@ export async function writeClimate(input: { team: string; year: number; months: 
     user: `Team: ${input.team}
 Year: ${input.year}
 Stats: ${JSON.stringify(input.stats)}
-Weather by month (project-days of each kind): ${JSON.stringify(input.months)}
+Weather by month (working days of each kind; a day takes the worst weather any project had): ${JSON.stringify(input.months)}
 Shipped: ${JSON.stringify(input.shipped)}
 Lessons: ${JSON.stringify(input.lessons)}`,
     schema: {

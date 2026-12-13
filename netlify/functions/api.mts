@@ -139,9 +139,10 @@ async function year(slug: string, url: URL) {
   const byDay = new Map<string, Weather>();
   for (const r of rows) if (!byDay.has(r.day) || RANK[r.weather] > RANK[byDay.get(r.day)!]) byDay.set(r.day, r.weather);
   const days = [...byDay.entries()].map(([day, weather]) => ({ day, weather }));
+  // Team-days per month by weather (each working day counted once, at its worst weather).
   const months = Array.from({ length: 12 }, (_, m) => {
     const c: Record<Weather, number> = { sunny: 0, cloudy: 0, fog: 0, rain: 0, storm: 0 };
-    for (const r of rows) if (Number(r.day.slice(5, 7)) === m + 1) c[r.weather]++;
+    for (const d of days) if (Number(d.day.slice(5, 7)) === m + 1) c[d.weather]++;
     return c;
   });
   let best = 0, run = 0, bestEnd = "";
@@ -150,7 +151,7 @@ async function year(slug: string, url: URL) {
   const sunniest = months.reduce((b, c, i) => (c.sunny > months[b].sunny ? i : b), 0);
   const shipped = rows.filter((r) => r.shipped).map((r) => ({ day: r.day, project: r.project, what: r.shipped }));
   const lessons = rows.filter((r) => r.learned).map((r) => ({ day: r.day, project: r.project, lesson: r.learned }));
-  const storms = rows.filter((r) => r.weather === "storm").length;
+  const storms = days.filter((d) => d.weather === "storm").length;
   const stats = { workingDays: days.length, stormDays: storms, clearStreakDays: best, clearStreakEnded: bestEnd,
     stormiestMonth: stormiest + 1, sunniestMonth: sunniest + 1, shippedCount: shipped.length };
 
