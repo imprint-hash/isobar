@@ -31,10 +31,10 @@ function cloud(id: string, x: number, y: number, s: number, dark = false) {
   return `
   <defs><linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="0" y1="${y - 22 * s}" x2="0" y2="${y + 16 * s}">
     <stop offset="0" stop-color="${top}"/><stop offset="1" stop-color="${bottom}"/></linearGradient></defs>
-  <g fill="url(#${id})" transform="translate(${x} ${y}) scale(${s})">
+  <g class="cloud-drift"><g fill="url(#${id})" transform="translate(${x} ${y}) scale(${s})">
     <circle cx="-14" cy="0" r="13"/><circle cx="2" cy="-8" r="17"/><circle cx="18" cy="2" r="11"/>
     <rect x="-27" y="0" width="56" height="14" rx="7"/>
-  </g>`;
+  </g></g>`;
 }
 
 function sun(id: string, x: number, y: number, r: number) {
@@ -46,14 +46,14 @@ function sun(id: string, x: number, y: number, r: number) {
   }).join("");
   return `
   <defs><radialGradient id="${id}" cx="40%" cy="35%" r="70%"><stop offset="0" stop-color="#fff3a6"/><stop offset=".55" stop-color="#ffcc33"/><stop offset="1" stop-color="#ff9a1f"/></radialGradient></defs>
-  <g stroke="#ffc933" stroke-width="5" stroke-linecap="round">${rays}</g>
-  <circle cx="${x}" cy="${y}" r="${r}" fill="url(#${id})"/>`;
+  <g class="sun"><g class="rays" stroke="#ffc933" stroke-width="5" stroke-linecap="round">${rays}</g>
+  <circle class="sun-core" cx="${x}" cy="${y}" r="${r}" fill="url(#${id})"/></g>`;
 }
 
 function drops(x: number, y: number, count: number) {
   return `<g stroke="#4fa3ff" stroke-width="5" stroke-linecap="round">${Array.from({ length: count }, (_, i) => {
     const dx = x + i * 12 - ((count - 1) * 12) / 2;
-    return `<line x1="${dx + 3}" y1="${y}" x2="${dx - 2}" y2="${y + 10}"/>`;
+    return `<line class="drop" style="animation-delay:${(i * 0.23 + (i % 2) * 0.31).toFixed(2)}s" x1="${dx + 3}" y1="${y}" x2="${dx - 2}" y2="${y + 10}"/>`;
   }).join("")}</g>`;
 }
 
@@ -62,10 +62,10 @@ export function icon(w: Weather, size = 48, title = true) {
   let body = "";
   if (w === "sunny") body = sun(id + "s", 40, 40, 17);
   if (w === "cloudy") body = sun(id + "s", 52, 26, 11) + cloud(id + "c", 36, 44, 0.95);
-  if (w === "fog") body = cloud(id + "c", 40, 34, 0.9) + `<g stroke="#5fd3c2" stroke-width="4.5" stroke-linecap="round"><line x1="16" y1="56" x2="58" y2="56"/><line x1="24" y1="65" x2="66" y2="65"/></g>`;
+  if (w === "fog") body = cloud(id + "c", 40, 34, 0.9) + `<g stroke="#5fd3c2" stroke-width="4.5" stroke-linecap="round"><line class="mist" x1="16" y1="56" x2="58" y2="56"/><line class="mist two" x1="24" y1="65" x2="66" y2="65"/></g>`;
   if (w === "rain") body = cloud(id + "c", 40, 32, 0.95) + drops(40, 52, 4);
   if (w === "storm") body = cloud(id + "c", 40, 30, 0.95, true) + drops(30, 52, 2) +
-    `<path d="M48 44 L39 58 H46 L41 72 L56 54 H48 L53 44 Z" fill="#ffd84a" stroke="#ffb800" stroke-width="1.5" stroke-linejoin="round"/>`;
+    `<path class="bolt" d="M48 44 L39 58 H46 L41 72 L56 54 H48 L53 44 Z" fill="#ffd84a" stroke="#ffb800" stroke-width="1.5" stroke-linejoin="round"/>`;
   return `<svg class="wx" width="${size}" height="${size}" viewBox="0 0 80 80" role="img" aria-label="${LABEL[w]}">${title ? `<title>${LABEL[w]}</title>` : ""}${body}</svg>`;
 }
 
