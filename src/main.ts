@@ -199,7 +199,7 @@ function renderToday(d: TodayData) {
         </div>
         <p class="hero-word">${LABEL[tw]}</p>
         <p class="hero-sub">${worst ? `Highest over <strong>${esc(worst.name)}</strong> at ${worst.pressure}` : "No projects yet"}</p>
-        <div class="hero-tag">${d.projects.filter((p) => p.weather === "storm" || p.weather === "rain").length} of ${d.projects.length} projects under cloud and rain</div>
+        <div class="hero-tag">${d.projects.filter((p) => p.weather === "storm" || p.weather === "rain").length} of ${d.projects.length} projects in rain or storm</div>
       </section>
 
       <section class="panel forecast" aria-label="Morning forecast">

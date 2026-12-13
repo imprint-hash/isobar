@@ -186,7 +186,7 @@ export default async (req: Request, context: Context) => {
     return fail("Not found", 404);
   } catch (e) {
     console.error(e);
-    return json({ error: "Something went wrong on our side. Try again in a moment.", detail: url.searchParams.has("debug") ? String((e as Error)?.message ?? e).slice(0, 400) : undefined }, 500);
+    return fail("Something went wrong on our side. Try again in a moment.", 500);
   }
 };
 
