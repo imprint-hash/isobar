@@ -19,10 +19,11 @@ export async function ask<T>(opts: { model: string; system: string; user: string
     body: JSON.stringify({
       model: opts.model,
       max_tokens: opts.maxTokens ?? 1200,
-      system: opts.system,
+      system: opts.system + `\n\nAlways answer by calling the ${opts.tool} tool exactly once. Do not reply with plain text.`,
       messages: [{ role: "user", content: opts.user }],
       tools: [{ name: opts.tool, description: "Return the result.", input_schema: opts.schema }],
-      tool_choice: { type: "tool", name: opts.tool },
+      // Newer models only accept "auto"; the system prompt asks for the tool.
+      tool_choice: opts.model === FAST ? { type: "tool", name: opts.tool } : { type: "auto" },
     }),
   });
   if (!res.ok) throw new Error(`AI Gateway ${res.status}: ${(await res.text()).slice(0, 300)}`);
