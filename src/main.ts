@@ -374,7 +374,7 @@ async function year(slug: string) {
     <section class="stats" aria-label="The year in numbers">
       <div class="stat"><span class="label">Storm days</span><strong>${s.stormDays}</strong><span class="muted">of ${s.workingDays} working days</span></div>
       <div class="stat"><span class="label">Longest clear run</span><strong>${s.clearStreakDays}<small> days</small></strong><span class="muted">ended ${esc(niceDay(s.clearStreakEnded, { day: "numeric", month: "short" }))}</span></div>
-      <div class="stat"><span class="label">Stormiest month</span><strong>${MONTHS_LONG[s.stormiestMonth - 1]}</strong><span class="muted">${y.months[s.stormiestMonth - 1].storm} storm days</span></div>
+      <div class="stat"><span class="label">Stormiest month</span><strong>${s.stormDays ? MONTHS_LONG[s.stormiestMonth - 1] : "None yet"}</strong><span class="muted">${s.stormDays ? `${y.months[s.stormiestMonth - 1].storm} storm days` : "no storms so far"}</span></div>
       <div class="stat"><span class="label">Things shipped</span><strong>${s.shippedCount}</strong><span class="muted">sunniest: ${MONTHS_LONG[s.sunniestMonth - 1]}</span></div>
     </section>
 
