@@ -1,0 +1,23 @@
+{
+  "name": "isobar",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "dev": "netlify dev",
+    "build": "vite build",
+    "typecheck": "tsc -p ."
+  },
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "devDependencies": {
+    "netlify-cli": "^27.29.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2"
+  },
+  "dependencies": {
+    "@netlify/database": "^2.0.4",
+    "@netlify/functions": "^7.0.0"
+  },
+  "private": true
+}
