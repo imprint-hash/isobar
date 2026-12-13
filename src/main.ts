@@ -365,6 +365,7 @@ async function year(slug: string) {
       <div class="top-actions">${y.team.is_demo ? `<span class="chip demo">Demo team · made-up data</span>` : ""}</div>
     </header>
     ${!y.days.length ? `<section class="panel empty"><h2>Your year fills in as you post.</h2><p class="muted">Every update is kept. After a few weeks this page shows your stormiest month, your longest clear run, what you shipped and what the storms taught you.</p><a data-go class="btn" href="/t/${esc(slug)}">Back to today</a></section>` : `
+    ${replay(y)}
     <section class="climate" aria-label="Climate report">
       <p class="eyebrow">Climate report · written by AI from ${s.workingDays} days of weather</p>
       <h2 class="climate-title">${esc(y.report?.title ?? "Your year in weather")}</h2>
@@ -404,7 +405,139 @@ async function year(slug: string) {
     </div>
     ${y.report?.closing ? `<p class="closing">${esc(y.report.closing)}</p>` : ""}
     `}`;
+  if (y.days.length) wireReplay();
   document.title = `${y.year} in weather · ${y.team.name} · Isobar`;
+}
+
+/* ---------- Replay: the year as a deck of month cards you can play through ---------- */
+type Slide = { kicker: string; title: string; weather: Weather; big: string; small: string; caption: string };
+
+function slides(y: YearData): Slide[] {
+  const out: Slide[] = [];
+  const lastMonth = Math.max(...y.days.map((d) => Number(d.day.slice(5, 7))));
+  for (let m = 0; m < lastMonth; m++) {
+    const c = y.months[m];
+    const total = WEATHERS.reduce((a, w) => a + c[w], 0);
+    if (!total) continue;
+    // The month's weather: storms win if there were several, otherwise the most common kind.
+    const w: Weather = c.storm >= 5 ? "storm" : WEATHERS.reduce((b, x) => (c[x] > c[b] ? x : b), "sunny" as Weather);
+    const shipped = y.shipped.filter((x) => Number(x.day.slice(5, 7)) === m + 1);
+    const lesson = y.lessons.find((x) => Number(x.day.slice(5, 7)) === m + 1);
+    const big = w === "storm" ? `${c.storm}` : w === "sunny" ? `${c.sunny}` : `${c[w]}`;
+    const small = ({ sunny: "clear days", cloudy: "cloudy days", fog: "foggy days", rain: "rainy days", storm: "storm days" } as Record<Weather, string>)[w];
+    const bits = [
+      shipped.length ? `Shipped: ${shipped.map((x) => x.what).join(", ")}.` : "",
+      lesson ? `Learned: ${lesson.lesson}` : "",
+    ].filter(Boolean);
+    out.push({ kicker: MONTHS_LONG[m], title: LABEL[w], weather: w, big, small, caption: bits.join(" ") || `${total} working days, mostly ${({ sunny: "clear skies", cloudy: "cloud", fog: "fog", rain: "rain", storm: "storms" } as Record<Weather, string>)[w]}.` });
+  }
+  out.push({
+    kicker: `Your ${y.year}`, title: y.report?.title ?? "Your year in weather", weather: "sunny",
+    big: String(y.stats.shippedCount), small: "things shipped",
+    caption: y.report?.closing ?? `${y.stats.stormDays} storm days, a ${y.stats.clearStreakDays}-day clear run, and ${y.stats.shippedCount} things shipped.`,
+  });
+  return out;
+}
+
+let deck: Slide[] = [];
+function replay(y: YearData) {
+  if (!y.days.length) return "";
+  deck = slides(y);
+  return `
+  <section class="replay" aria-label="Replay your year" aria-roledescription="carousel">
+    <p class="replay-kicker">Replay your ${y.year}</p>
+    <div class="deck" tabindex="0" aria-live="polite">
+      ${deck.map((d, i) => `
+        <button class="card" data-i="${i}" style="--g1:${GRADIENT[d.weather][0]};--g2:${GRADIENT[d.weather][1]}" aria-label="${esc(d.kicker)}: ${esc(d.title)}">
+          <span class="card-k">${esc(d.kicker)}</span>
+          <span class="card-icon">${icon(d.weather, 92)}</span>
+          <span class="card-big">${esc(d.big)}<small>${esc(d.small)}</small></span>
+          <span class="card-t">${esc(d.title)}</span>
+        </button>`).join("")}
+    </div>
+    <p class="replay-cap"></p>
+    <div class="player" role="group" aria-label="Replay controls">
+      <button class="pbtn" data-act="prev" aria-label="Previous month"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M11 6v12L3 12zM21 6v12l-8-6z"/></svg></button>
+      <button class="pbtn play" data-act="play" aria-label="Play"><svg class="i-play" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M7 5v14l12-7z"/></svg><svg class="i-pause" viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M6 5h4v14H6zM14 5h4v14h-4z"/></svg></button>
+      <button class="pbtn" data-act="next" aria-label="Next month"><svg viewBox="0 0 24 24" width="18" height="18" fill="currentColor"><path d="M13 6v12l8-6zM3 6v12l8-6z"/></svg></button>
+      <div class="now">
+        <span class="now-icon"></span>
+        <span class="now-text"><strong></strong><span></span></span>
+        <span class="now-bar"><i></i></span>
+      </div>
+      <span class="count"></span>
+    </div>
+  </section>`;
+}
+
+function wireReplay() {
+  const root = app.querySelector<HTMLElement>(".replay");
+  if (!root) return;
+  const cards = [...root.querySelectorAll<HTMLElement>(".card")];
+  const cap = root.querySelector(".replay-cap")!;
+  const bar = root.querySelector<HTMLElement>(".now-bar i")!;
+  const playBtn = root.querySelector<HTMLButtonElement>(".play")!;
+  const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const STEP = 3800;
+  let cur = 0, timer = 0, start = 0, raf = 0, playing = false;
+
+  function show(i: number) {
+    cur = (i + deck.length) % deck.length;
+    cards.forEach((c, j) => {
+      const o = j - cur, a = Math.abs(o);
+      c.style.setProperty("--o", String(o));
+      c.style.setProperty("--a", String(a));
+      c.classList.toggle("on", o === 0);
+      c.classList.toggle("far", a > 3);
+      c.tabIndex = o === 0 ? 0 : -1;
+    });
+    const d = deck[cur];
+    cap.textContent = d.caption;
+    root!.style.setProperty("--g1", GRADIENT[d.weather][0]);
+    root!.style.setProperty("--g2", GRADIENT[d.weather][1]);
+    root!.querySelector(".now-icon")!.innerHTML = icon(d.weather, 30, false);
+    root!.querySelector(".now-text strong")!.textContent = d.kicker;
+    root!.querySelector(".now-text span")!.textContent = d.title;
+    root!.querySelector(".count")!.textContent = `${cur + 1} / ${deck.length}`;
+    start = performance.now();
+  }
+  function tick(t: number) {
+    if (!playing) return;
+    const p = Math.min(1, (t - start) / STEP);
+    bar.style.width = `${p * 100}%`;
+    if (p >= 1) { if (cur === deck.length - 1) return stop(); show(cur + 1); }
+    raf = requestAnimationFrame(tick);
+  }
+  function play() { playing = true; playBtn.classList.add("on"); playBtn.setAttribute("aria-label", "Pause"); if (cur === deck.length - 1) show(0); start = performance.now(); raf = requestAnimationFrame(tick); }
+  function stop() { playing = false; playBtn.classList.remove("on"); playBtn.setAttribute("aria-label", "Play"); cancelAnimationFrame(raf); clearTimeout(timer); bar.style.width = "0%"; }
+
+  root.addEventListener("click", (e) => {
+    const b = (e.target as HTMLElement).closest("button");
+    if (!b) return;
+    if (b.dataset.i) { stop(); show(Number(b.dataset.i)); return; }
+    const act = b.dataset.act;
+    if (act === "play") playing ? stop() : play();
+    if (act === "next") { show(cur + 1); }
+    if (act === "prev") { show(cur - 1); }
+  });
+  root.querySelector(".deck")!.addEventListener("keydown", (e) => {
+    const k = (e as KeyboardEvent).key;
+    if (k === "ArrowRight") { stop(); show(cur + 1); }
+    if (k === "ArrowLeft") { stop(); show(cur - 1); }
+  });
+  // Swipe on phones.
+  let sx = 0;
+  root.addEventListener("touchstart", (e) => { sx = e.touches[0].clientX; }, { passive: true });
+  root.addEventListener("touchend", (e) => { const dx = e.changedTouches[0].clientX - sx; if (Math.abs(dx) > 40) { stop(); show(cur + (dx < 0 ? 1 : -1)); } });
+
+  show(0);
+  const prevCleanup = cleanup;
+  cleanup = () => { stop(); prevCleanup?.(); };
+  // Start playing when the deck scrolls into view (not for people who ask for less motion).
+  if (!still) {
+    const io = new IntersectionObserver(([en]) => { if (en.isIntersecting) { play(); io.disconnect(); } }, { threshold: 0.6 });
+    io.observe(root);
+  }
 }
 
 function calendar(y: YearData) {

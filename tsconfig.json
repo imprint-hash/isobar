@@ -1,2 +1,2 @@
-{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "noEmit": true, "lib": ["ES2023", "DOM"], "types": [] },
+{ "compilerOptions": { "target": "ES2022", "module": "ESNext", "moduleResolution": "Bundler", "strict": true, "skipLibCheck": true, "allowImportingTsExtensions": true, "noEmit": true, "lib": ["ES2023", "DOM", "DOM.Iterable"], "types": [] },
   "include": ["src", "lib", "netlify/functions"] }
